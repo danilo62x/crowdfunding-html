@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Campanhas — Vaquinha</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/cf.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const STATUSES = ['rascunho', 'analise', 'no-ar', 'encerrada'];
+    const control =
+      'focus-ring w-full rounded-lg border border-themed bg-transparent px-3.5 py-2.5 text-sm text-body placeholder:text-muted';
+
+    const state = { status: 'todas', search: '' };
+    const form = {
+      title: '',
+      tagline: '',
+      categoryId: '',
+      goal: '10000',
+      model: 'tudo-ou-nada',
+      deadline: '',
+    };
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      const st = CF.get();
+      const now = UI.now();
+
+      UI.setTitle(t('campaignsAdmin.title'));
+
+      if (!form.categoryId) form.categoryId = String(Data.CATEGORIES[0].id);
+      if (!form.deadline) form.deadline = Format.toDateInput(new Date(Date.now() + 45 * 86400000).toISOString());
+
+      const mine = st.campaigns.filter(function (c) { return c.creatorId === Data.DEMO_CREATOR_ID; });
+      const term = state.search.trim().toLowerCase();
+
+      const rows = mine
+        .filter(function (c) { return state.status === 'todas' ? true : Query.effectiveStatus(c, now) === state.status; })
+        .filter(function (c) { return term ? c.title.toLowerCase().indexOf(term) !== -1 : true; })
+        .sort(function (a, b) { return a.launchedAt < b.launchedAt ? 1 : -1; });
+
+      const counts = {};
+      mine.forEach(function (c) {
+        const s = Query.effectiveStatus(c, now);
+        counts[s] = (counts[s] || 0) + 1;
+      });
+
+      const list =
+        rows.length === 0
+          ? UI.emptyState({
+              icon: 'target',
+              title: t('campaignsAdmin.empty'),
+              description: t('campaignsAdmin.emptyDesc'),
+            })
+          : '<div class="space-y-4">' +
+            rows
+              .map(function (campaign) {
+                const stateName = Query.effectiveStatus(campaign, now);
+                const raised = Query.raisedOf(st.pledges, campaign.id);
+                const outcome = Query.outcomeOf(campaign, raised, now);
+                const live = Query.isLive(campaign, now);
+                return (
+                  '<article class="surface-card flex min-w-0 flex-col gap-5 rounded-2xl border p-5 lg:flex-row">' +
+                  '<img src="' + esc(Data.cfImage(campaign.coverSeed, 320, 220)) +
+                  '" alt="" loading="lazy" class="h-32 w-full shrink-0 rounded-xl object-cover lg:w-48"/>' +
+                  '<div class="min-w-0 flex-1">' +
+                  '<div class="flex flex-wrap items-center gap-2">' +
+                  UI.campaignStatusPill(stateName) + UI.modelPill(campaign.model) +
+                  (outcome ? UI.outcomePill(outcome) : '') + '</div>' +
+                  '<h3 class="mt-2 min-w-0 text-lg font-semibold text-heading">' + esc(campaign.title) + '</h3>' +
+                  '<p class="mt-1 line-clamp-2 min-w-0 text-sm text-muted">' + esc(campaign.tagline) + '</p>' +
+                  '<p class="mt-2 text-xs text-muted">' + t('statusHint.' + stateName) + '</p>' +
+                  '<p class="mt-2 text-xs text-muted">' +
+                  t('campaign.backers', { count: Query.backerCountOf(st.pledges, campaign.id) }) + '</p></div>' +
+                  '<div class="min-w-0 shrink-0 lg:w-72">' +
+                  UI.goalBar(campaign, st.pledges, { compact: true, now: now }) +
+                  '<div class="mt-4 flex flex-wrap gap-2">' +
+                  '<a href="app-editor.html?id=' + campaign.id +
+                  '" class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-themed px-3 text-xs font-medium text-body transition hover:bg-gray-50 dark:hover:bg-gray-800">' +
+                  icon('edit', { size: 14 }) + t('campaignsAdmin.edit') + '</a>' +
+                  (stateName !== 'rascunho' && stateName !== 'analise'
+                    ? '<a href="campanha.html?slug=' + encodeURIComponent(campaign.slug) +
+                      '" class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-themed px-3 text-xs font-medium text-body transition hover:bg-gray-50 dark:hover:bg-gray-800">' +
+                      icon('external-link', { size: 14 }) + t('campaignsAdmin.view') + '</a>'
+                    : '') +
+                  (stateName === 'rascunho'
+                    ? '<button type="button" data-submit-campaign="' + campaign.id +
+                      '" class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-warning-500 px-3 text-xs font-medium text-white transition hover:bg-warning-600">' +
+                      icon('upload', { size: 14 }) + t('campaignsAdmin.submit') + '</button>'
+                    : '') +
+                  (stateName === 'analise'
+                    ? '<button type="button" data-publish-campaign="' + campaign.id +
+                      '" class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-success-500 px-3 text-xs font-medium text-white transition hover:bg-success-600">' +
+                      icon('rocket', { size: 14 }) + t('campaignsAdmin.publish') + '</button>'
+                    : '') +
+                  (live
+                    ? '<button type="button" data-close-campaign="' + campaign.id +
+                      '" class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-themed px-3 text-xs font-medium text-body transition hover:text-error-500">' +
+                      icon('clock', { size: 14 }) + t('campaignsAdmin.close') + '</button>'
+                    : '') +
+                  '<button type="button" data-remove-campaign="' + campaign.id + '" aria-label="' +
+                  esc(t('common.remove')) +
+                  '" class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-themed text-muted transition hover:text-error-500">' +
+                  icon('trash', { size: 14 }) + '</button>' +
+                  '</div></div></article>'
+                );
+              })
+              .join('') +
+            '</div>';
+
+      const modalBody =
+        '<div class="grid gap-4 sm:grid-cols-2">' +
+        '<label class="min-w-0 space-y-1.5 sm:col-span-2"><span class="text-sm font-medium text-heading">' +
+        t('campaignsAdmin.newTitle') + '</span>' +
+        '<input data-new="title" value="' + esc(form.title) + '" class="' + control + '"/></label>' +
+        '<label class="min-w-0 space-y-1.5 sm:col-span-2"><span class="text-sm font-medium text-heading">' +
+        t('campaignsAdmin.newTagline') + '</span>' +
+        '<input data-new="tagline" value="' + esc(form.tagline) + '" class="' + control + '"/></label>' +
+        '<label class="min-w-0 space-y-1.5"><span class="text-sm font-medium text-heading">' +
+        t('campaignsAdmin.newCategory') + '</span>' +
+        '<select data-new="categoryId" class="' + control + '">' +
+        Data.CATEGORIES.map(function (c) {
+          return '<option value="' + c.id + '"' + (String(c.id) === form.categoryId ? ' selected' : '') + '>' +
+            esc(c.name) + '</option>';
+        }).join('') +
+        '</select></label>' +
+        '<label class="min-w-0 space-y-1.5"><span class="text-sm font-medium text-heading">' +
+        t('campaignsAdmin.newModel') + '</span>' +
+        '<select data-new="model" class="' + control + '">' +
+        '<option value="tudo-ou-nada"' + (form.model === 'tudo-ou-nada' ? ' selected' : '') + '>' +
+        t('model.tudo-ou-nada') + '</option>' +
+        '<option value="flexivel"' + (form.model === 'flexivel' ? ' selected' : '') + '>' + t('model.flexivel') +
+        '</option></select></label>' +
+        '<label class="min-w-0 space-y-1.5"><span class="text-sm font-medium text-heading">' +
+        t('campaignsAdmin.newGoal') + '</span>' +
+        '<input data-new="goal" type="number" min="100" step="500" value="' + esc(form.goal) + '" class="' + control +
+        '"/></label>' +
+        '<label class="min-w-0 space-y-1.5"><span class="text-sm font-medium text-heading">' +
+        t('campaignsAdmin.newDeadline') + '</span>' +
+        '<input data-new="deadline" type="date" value="' + esc(form.deadline) + '" class="' + control + '"/></label>' +
+        '</div>';
+
+      const modalFooter =
+        '<button type="button" data-modal-close class="h-10 rounded-lg border border-themed px-4 text-sm font-medium text-body">' +
+        t('common.cancel') + '</button>' +
+        '<button type="button" data-create class="h-10 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition hover:bg-brand-600">' +
+        t('campaignsAdmin.create') + '</button>';
+
+      document.getElementById('page').innerHTML =
+        UI.pageHeader({
+          title: t('campaignsAdmin.title'),
+          subtitle: t('campaignsAdmin.subtitle'),
+          action:
+            '<button type="button" data-open-new class="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition hover:bg-brand-600">' +
+            icon('plus', { size: 16 }) + t('campaignsAdmin.new') + '</button>',
+        }) +
+        UI.filterBar({
+          search: true,
+          searchValue: state.search,
+          searchPlaceholder: t('common.search'),
+          children: UI.filterSelect({
+            name: 'status',
+            label: t('common.status'),
+            value: state.status,
+            options: [{ value: 'todas', label: t('common.all') }].concat(
+              STATUSES.map(function (s) { return { value: s, label: t('status.' + s) + ' (' + (counts[s] || 0) + ')' }; })
+            ),
+          }),
+        }) +
+        list +
+        UI.modal('cf-new-campaign', { title: t('campaignsAdmin.new'), size: 'lg', body: modalBody, footer: modalFooter });
+    };
+
+    document.addEventListener('input', function (e) {
+      const search = e.target.closest('[data-filter-search]');
+      if (search) {
+        state.search = search.value;
+        const caret = search.selectionStart;
+        window.renderPage();
+        const next = document.querySelector('[data-filter-search]');
+        if (next) {
+          next.focus();
+          try { next.setSelectionRange(caret, caret); } catch (_) {}
+        }
+        return;
+      }
+      const field = e.target.closest('[data-new]');
+      if (field) form[field.getAttribute('data-new')] = field.value;
+    });
+
+    document.addEventListener('change', function (e) {
+      const filter = e.target.closest('[data-filter]');
+      if (filter) {
+        state.status = filter.value;
+        window.renderPage();
+        return;
+      }
+      const field = e.target.closest('[data-new]');
+      if (field) form[field.getAttribute('data-new')] = field.value;
+    });
+
+    document.addEventListener('click', function (e) {
+      const t = UI.t;
+
+      if (e.target.closest('[data-open-new]')) {
+        UI.openModal('cf-new-campaign');
+        return;
+      }
+
+      if (e.target.closest('[data-create]')) {
+        if (!form.title.trim()) {
+          UI.notify(t('validation.required'), 'error');
+          return;
+        }
+        CF.addCampaign({
+          title: form.title.trim(),
+          tagline: form.tagline.trim(),
+          categoryId: Number(form.categoryId),
+          goal: Number(form.goal) || 1000,
+          model: form.model,
+          deadlineAt: Format.fromDateInput(form.deadline),
+        });
+        form.title = '';
+        form.tagline = '';
+        UI.closeModal('cf-new-campaign');
+        UI.notify(t('toast.campaignCreated'), 'success');
+        window.renderPage();
+        return;
+      }
+
+      const submit = e.target.closest('[data-submit-campaign]');
+      if (submit) {
+        CF.submitCampaign(Number(submit.getAttribute('data-submit-campaign')));
+        UI.notify(t('toast.campaignSubmitted'), 'success');
+        window.renderPage();
+        return;
+      }
+
+      const publish = e.target.closest('[data-publish-campaign]');
+      if (publish) {
+        CF.publishCampaign(Number(publish.getAttribute('data-publish-campaign')));
+        UI.notify(t('toast.campaignPublished'), 'success');
+        window.renderPage();
+        return;
+      }
+
+      const close = e.target.closest('[data-close-campaign]');
+      if (close) {
+        CF.closeCampaign(Number(close.getAttribute('data-close-campaign')));
+        UI.notify(t('toast.campaignClosed'), 'warning');
+        window.renderPage();
+        return;
+      }
+
+      const remove = e.target.closest('[data-remove-campaign]');
+      if (remove) {
+        if (window.confirm(t('campaignsAdmin.removeConfirm'))) {
+          CF.removeCampaign(Number(remove.getAttribute('data-remove-campaign')));
+          UI.notify(t('toast.campaignRemoved'), 'warning');
+          window.renderPage();
+        }
+      }
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

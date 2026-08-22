@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Apoiadores — Vaquinha</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/cf.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const STATUSES = ['confirmado', 'pendente', 'recusado', 'estornado'];
+    const PAGE_SIZE = 12;
+
+    const state = { campaignId: '0', status: 'todas', search: '', page: 1 };
+
+    function visibleRows() {
+      const st = CF.get();
+      const anonLabel = UI.t('campaign.anonymous');
+      const mineIds = new Set(
+        st.campaigns.filter(function (c) { return c.creatorId === Data.DEMO_CREATOR_ID; }).map(function (c) { return c.id; })
+      );
+      const term = state.search.trim().toLowerCase();
+
+      return st.pledges
+        .filter(function (p) { return mineIds.has(p.campaignId); })
+        .filter(function (p) { return state.campaignId === '0' ? true : p.campaignId === Number(state.campaignId); })
+        .filter(function (p) { return state.status === 'todas' ? true : p.status === state.status; })
+        .filter(function (p) {
+          if (!term) return true;
+          // O criador busca pelo nome real, mesmo em apoio anônimo.
+          return Query.backerLabel(p, st.backers, true, anonLabel).toLowerCase().indexOf(term) !== -1;
+        })
+        .sort(function (a, b) { return a.at < b.at ? 1 : -1; });
+    }
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      const st = CF.get();
+      const anonLabel = t('campaign.anonymous');
+
+      UI.setTitle(t('backersAdmin.title'));
+
+      const mine = st.campaigns.filter(function (c) { return c.creatorId === Data.DEMO_CREATOR_ID; });
+      const rows = visibleRows();
+
+      const confirmed = rows.filter(Query.isCounted);
+      const totals = {
+        confirmed: confirmed.reduce(function (sum, p) { return sum + p.amount; }, 0),
+        out: rows.length - confirmed.length,
+        shipping: rows.filter(function (p) { return p.address; }).length,
+      };
+
+      const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+      const current = Math.min(state.page, totalPages);
+      const pageRows = rows.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+
+      const table =
+        rows.length === 0
+          ? UI.emptyState({ icon: 'users', title: t('backersAdmin.empty'), description: t('backersAdmin.emptyDesc') })
+          : '<div class="surface-card overflow-hidden rounded-xl border"><div class="overflow-x-auto">' +
+            '<table class="w-full min-w-[900px] text-left text-sm"><thead><tr class="border-b border-themed">' +
+            '<th class="px-5 py-3 font-medium text-muted">' + t('backersAdmin.colBacker') + '</th>' +
+            '<th class="px-5 py-3 font-medium text-muted">' + t('backersAdmin.colCampaign') + '</th>' +
+            '<th class="px-5 py-3 font-medium text-muted">' + t('backersAdmin.colReward') + '</th>' +
+            '<th class="px-5 py-3 font-medium text-muted">' + t('backersAdmin.colAmount') + '</th>' +
+            '<th class="px-5 py-3 font-medium text-muted">' + t('backersAdmin.colStatus') + '</th>' +
+            '<th class="px-5 py-3 font-medium text-muted">' + t('backersAdmin.colAddress') + '</th>' +
+            '<th class="px-5 py-3 font-medium text-muted">' + t('common.actions') + '</th></tr></thead><tbody>' +
+            pageRows
+              .map(function (pledge) {
+                const backer = st.backers.find(function (b) { return b.id === pledge.backerId; });
+                const reward = Query.rewardById(st.campaigns, pledge.rewardId);
+                const campaign = st.campaigns.find(function (c) { return c.id === pledge.campaignId; });
+                return (
+                  '<tr class="border-b border-themed last:border-0">' +
+                  '<td class="px-5 py-3"><div class="flex min-w-0 items-center gap-3">' +
+                  UI.avatar({ src: backer && backer.avatar, name: backer && backer.name }, 'sm') +
+                  '<div class="min-w-0">' +
+                  '<p class="flex flex-wrap items-center gap-1.5 text-sm font-medium text-heading">' +
+                  '<span class="truncate">' + esc(backer ? backer.name : anonLabel) + '</span>' +
+                  (pledge.anonymous
+                    ? '<span title="' + esc(t('backersAdmin.anonymousHint')) +
+                      '" class="rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300">' +
+                      t('backersAdmin.anonymousTag') + '</span>'
+                    : '') +
+                  '</p><p class="truncate text-xs text-muted">' + UI.fmtDate(pledge.at) + '</p></div></div></td>' +
+                  '<td class="max-w-[180px] px-5 py-3"><p class="truncate text-body">' +
+                  esc(campaign ? campaign.title : '') + '</p></td>' +
+                  '<td class="max-w-[180px] px-5 py-3"><p class="truncate text-body">' +
+                  esc(reward ? reward.title : t('backersAdmin.noReward')) + '</p></td>' +
+                  '<td class="px-5 py-3 font-medium text-heading">' + UI.fmtMoney(pledge.amount) + '</td>' +
+                  '<td class="px-5 py-3">' + UI.pledgeStatusPill(pledge.status) + '</td>' +
+                  '<td class="max-w-[240px] px-5 py-3">' +
+                  (pledge.address
+                    ? '<p class="truncate text-xs text-body" title="' + esc(pledge.address) + '">' +
+                      esc(pledge.address) + '</p>'
+                    : '<span class="text-xs text-muted">' + t('backersAdmin.noAddress') + '</span>') +
+                  '</td>' +
+                  '<td class="px-5 py-3"><div class="flex items-center gap-1">' +
+                  (pledge.status === 'pendente'
+                    ? '<button type="button" data-confirm-pledge="' + pledge.id + '" title="' +
+                      esc(t('backersAdmin.confirmPledge')) + '" aria-label="' + esc(t('backersAdmin.confirmPledge')) +
+                      '" class="flex h-8 w-8 items-center justify-center rounded-lg text-muted transition hover:text-success-600">' +
+                      icon('check-circle', { size: 16 }) + '</button>'
+                    : '') +
+                  (pledge.status === 'confirmado'
+                    ? '<button type="button" data-refund-pledge="' + pledge.id + '" title="' +
+                      esc(t('backersAdmin.refund')) + '" aria-label="' + esc(t('backersAdmin.refund')) +
+                      '" class="flex h-8 w-8 items-center justify-center rounded-lg text-muted transition hover:text-error-500">' +
+                      icon('refresh-cw', { size: 16 }) + '</button>'
+                    : '') +
+                  '</div></td></tr>'
+                );
+              })
+              .join('') +
+            '</tbody></table></div></div>' +
+            '<div class="mt-5">' + UI.pagination(current, totalPages) + '</div>';
+
+      document.getElementById('page').innerHTML =
+        UI.pageHeader({
+          title: t('backersAdmin.title'),
+          subtitle: t('backersAdmin.subtitle'),
+          action:
+            '<button type="button" data-export class="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition hover:bg-brand-600">' +
+            icon('download', { size: 16 }) + t('common.exportCsv') + '</button>',
+        }) +
+        '<div class="mb-5 grid gap-4 sm:grid-cols-3">' +
+        '<div class="surface-card min-w-0 rounded-2xl border p-4"><p class="text-xs text-muted">' +
+        t('backersAdmin.totalConfirmed') + '</p>' +
+        '<p class="mt-1 truncate text-lg font-bold text-heading">' + UI.fmtMoney(totals.confirmed) + '</p></div>' +
+        '<div class="surface-card min-w-0 rounded-2xl border p-4"><p class="text-xs text-muted">' +
+        t('backersAdmin.totalPending') + '</p>' +
+        '<p class="mt-1 truncate text-lg font-bold text-heading">' + totals.out + '</p></div>' +
+        '<div class="surface-card min-w-0 rounded-2xl border p-4"><p class="text-xs text-muted">' +
+        t('backersAdmin.colAddress') + '</p>' +
+        '<p class="mt-1 truncate text-lg font-bold text-heading">' +
+        t('backersAdmin.shipping', { count: totals.shipping }) + '</p></div></div>' +
+        UI.filterBar({
+          search: true,
+          searchValue: state.search,
+          searchPlaceholder: t('common.search'),
+          children:
+            UI.filterSelect({
+              name: 'campaign',
+              label: t('backersAdmin.filterCampaign'),
+              value: state.campaignId,
+              options: [{ value: '0', label: t('backersAdmin.allCampaigns') }].concat(
+                mine.map(function (c) { return { value: c.id, label: c.title }; })
+              ),
+            }) +
+            UI.filterSelect({
+              name: 'status',
+              label: t('backersAdmin.filterStatus'),
+              value: state.status,
+              options: [{ value: 'todas', label: t('backersAdmin.allStatuses') }].concat(
+                STATUSES.map(function (s) { return { value: s, label: t('pledgeStatus.' + s) }; })
+              ),
+            }),
+          action: '<span class="text-sm text-muted">' + t('common.result', { count: rows.length }) + '</span>',
+        }) +
+        table;
+    };
+
+    window.onPageChange = function (page) {
+      state.page = page;
+      window.renderPage();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    document.addEventListener('input', function (e) {
+      const search = e.target.closest('[data-filter-search]');
+      if (!search) return;
+      state.search = search.value;
+      state.page = 1;
+      const caret = search.selectionStart;
+      window.renderPage();
+      const next = document.querySelector('[data-filter-search]');
+      if (next) {
+        next.focus();
+        try { next.setSelectionRange(caret, caret); } catch (_) {}
+      }
+    });
+
+    document.addEventListener('change', function (e) {
+      const filter = e.target.closest('[data-filter]');
+      if (!filter) return;
+      const name = filter.getAttribute('data-filter');
+      if (name === 'campaign') state.campaignId = filter.value;
+      else if (name === 'status') state.status = filter.value;
+      state.page = 1;
+      window.renderPage();
+    });
+
+    document.addEventListener('click', function (e) {
+      const t = UI.t;
+
+      if (e.target.closest('[data-export]')) {
+        const st = CF.get();
+        const anonLabel = t('campaign.anonymous');
+        const header = [
+          t('backersAdmin.colBacker'),
+          t('backersAdmin.colCampaign'),
+          t('backersAdmin.colReward'),
+          t('backersAdmin.colAmount'),
+          t('backersAdmin.colStatus'),
+          t('backersAdmin.colDate'),
+          t('backersAdmin.colAddress'),
+        ];
+        const lines = visibleRows().map(function (p) {
+          const campaign = st.campaigns.find(function (c) { return c.id === p.campaignId; });
+          const reward = Query.rewardById(st.campaigns, p.rewardId);
+          return [
+            Query.backerLabel(p, st.backers, true, anonLabel),
+            campaign ? campaign.title : '',
+            reward ? reward.title : t('backersAdmin.noReward'),
+            String(p.amount),
+            t('pledgeStatus.' + p.status),
+            UI.fmtDate(p.at),
+            p.address || '',
+          ];
+        });
+        UI.downloadCsv('apoiadores.csv', [header].concat(lines));
+        UI.notify(t('backersAdmin.exported'), 'success');
+        return;
+      }
+
+      const confirmBtn = e.target.closest('[data-confirm-pledge]');
+      if (confirmBtn) {
+        CF.setPledgeStatus(Number(confirmBtn.getAttribute('data-confirm-pledge')), 'confirmado');
+        UI.notify(t('toast.pledgeConfirmed'), 'success');
+        window.renderPage();
+        return;
+      }
+
+      const refund = e.target.closest('[data-refund-pledge]');
+      if (refund) {
+        if (window.confirm(t('backersAdmin.refundConfirm'))) {
+          // Estornar tira o valor do arrecadado na mesma hora.
+          CF.cancelPledge(Number(refund.getAttribute('data-refund-pledge')));
+          UI.notify(t('toast.pledgeRefunded'), 'warning');
+          window.renderPage();
+        }
+      }
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

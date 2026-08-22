@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Campanha — Vaquinha</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/cf.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="public">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const slug = new URLSearchParams(window.location.search).get('slug') || '';
+    let activeTab = 0;
+    let openFaq = 0;
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      const st = CF.get();
+      const now = UI.now();
+      const page = document.getElementById('page');
+
+      const campaign = Query.campaignBySlug(st.campaigns, slug);
+
+      if (!campaign) {
+        UI.setTitle(t('detail.notFound'));
+        page.innerHTML =
+          '<div class="mx-auto max-w-3xl px-4 py-20 sm:px-6">' +
+          UI.emptyState({
+            icon: 'search',
+            title: t('detail.notFound'),
+            description: t('detail.notFoundDesc'),
+            action:
+              '<a href="campanhas.html" class="inline-flex h-11 items-center gap-2 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white transition hover:bg-brand-600">' +
+              t('detail.backToDiscover') + icon('arrow-right', { size: 16 }) + '</a>',
+          }) +
+          '</div>';
+        return;
+      }
+
+      UI.setTitle(campaign.title);
+
+      const category = Query.categoryById(Data.CATEGORIES, campaign.categoryId);
+      const creator = Query.creatorById(Data.CREATORS, campaign.creatorId);
+      const live = Query.isLive(campaign, now);
+      const saved = UIState.isFavorite(campaign.id);
+      const campaignUpdates = Query.updatesOf(st.updates, campaign.id, true, now);
+      const latestBackers = Query.recentPledges(st.pledges, campaign.id, 10);
+
+      // ---- Aba História ----
+      const storyTab =
+        '<div class="min-w-0">' +
+        UI.campaignBody(campaign.blocks) +
+        '<div class="mt-8 rounded-xl border border-themed p-5">' +
+        '<h3 class="flex items-center gap-2 text-sm font-semibold text-heading">' +
+        icon('shield', { size: 16, className: 'text-brand-500' }) + t('detail.riskTitle') + '</h3>' +
+        '<p class="mt-2 text-sm leading-relaxed text-muted">' + t('detail.riskDesc') + '</p></div></div>';
+
+      // ---- Aba Recompensas ----
+      const rewardsTab =
+        '<div class="min-w-0">' +
+        '<p class="mb-4 text-sm text-muted">' + t('detail.chooseReward') + '</p>' +
+        '<div class="grid gap-4 sm:grid-cols-2">' +
+        campaign.rewards
+          .map(function (r) {
+            return UI.rewardCard(r, st.pledges, { selectable: live, disabled: !live });
+          })
+          .join('') +
+        '</div>' +
+        (live
+          ? '<div class="mt-4 flex flex-col gap-3 rounded-2xl border border-dashed border-themed p-5 sm:flex-row sm:items-center">' +
+            '<div class="min-w-0 flex-1"><p class="font-semibold text-heading">' + t('detail.noRewardTitle') + '</p>' +
+            '<p class="mt-1 text-sm text-muted">' + t('detail.noRewardDesc') + '</p></div>' +
+            '<button type="button" data-no-reward class="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-themed px-4 text-sm font-medium text-body transition hover:bg-gray-50 dark:hover:bg-gray-800">' +
+            icon('heart', { size: 16 }) + t('campaign.backNow') + '</button></div>'
+          : '') +
+        '</div>';
+
+      // ---- Aba Novidades ----
+      const updatesTab =
+        campaignUpdates.length === 0
+          ? UI.emptyState({ icon: 'megaphone', title: t('detail.updatesEmpty') })
+          : '<div class="grid min-w-0 gap-4">' +
+            campaignUpdates.map(function (u) { return UI.updateCard(u); }).join('') +
+            '</div>';
+
+      // ---- Aba Apoiadores ----
+      const backersTab =
+        latestBackers.length === 0
+          ? UI.emptyState({ icon: 'users', title: t('detail.backersEmpty') })
+          : '<div class="min-w-0"><p class="mb-2 text-sm text-muted">' + t('detail.backersHint') + '</p>' +
+            '<ul class="divide-y divide-[color:var(--tx-border)]">' +
+            latestBackers
+              .map(function (p) { return UI.backerRow(p, st.backers, st.campaigns, false); })
+              .join('') +
+            '</ul></div>';
+
+      // ---- Aba Perguntas ----
+      const questionsTab =
+        '<ul class="min-w-0 divide-y divide-[color:var(--tx-border)]">' +
+        [1, 2, 3]
+          .map(function (n, i) {
+            const open = openFaq === i;
+            return (
+              '<li><button type="button" data-faq="' + i +
+              '" aria-expanded="' + open + '" class="flex w-full items-center justify-between gap-3 py-4 text-left">' +
+              '<span class="min-w-0 text-sm font-medium text-heading">' + t('detail.faq' + n + 'Q') + '</span>' +
+              icon('chevron-down', { size: 18, className: 'shrink-0 text-muted transition ' + (open ? 'rotate-180' : '') }) +
+              '</button>' +
+              (open ? '<p class="pb-4 text-sm leading-relaxed text-muted">' + t('detail.faq' + n + 'A') + '</p>' : '') +
+              '</li>'
+            );
+          })
+          .join('') +
+        '</ul>';
+
+      const tabItems = [
+        { label: t('detail.story'), icon: 'file-text', content: storyTab },
+        { label: t('detail.rewards'), icon: 'gift', content: rewardsTab },
+        { label: t('detail.updates'), icon: 'megaphone', content: updatesTab },
+        { label: t('detail.backers'), icon: 'users', content: backersTab },
+        { label: t('detail.questions'), icon: 'help', content: questionsTab },
+      ];
+
+      const openRewards = campaign.rewards.filter(function (r) { return !Query.isSoldOut(r, st.pledges); }).length;
+
+      const aside =
+        '<aside class="min-w-0 lg:sticky lg:top-24 lg:self-start">' +
+        '<div class="surface-card rounded-2xl border p-6 shadow-theme-sm">' +
+        UI.goalBar(campaign, st.pledges, { now: now }) +
+        '<div class="mt-5 space-y-2">' +
+        (live
+          ? '<a href="apoiar.html?slug=' + encodeURIComponent(campaign.slug) +
+            '" data-start-pledge class="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-brand-500 text-sm font-medium text-white transition hover:bg-brand-600">' +
+            icon('heart', { size: 18 }) + t('campaign.backThis') + '</a>'
+          : '<div class="rounded-lg border border-dashed border-themed px-4 py-3 text-center text-sm text-muted">' +
+            t('back.closedTitle') + '</div>') +
+        '<div class="flex gap-2">' +
+        '<button type="button" data-favorite class="flex h-10 flex-1 items-center justify-center gap-2 rounded-lg border text-sm font-medium transition ' +
+        (saved
+          ? 'border-brand-300 bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-400'
+          : 'border-themed text-body hover:bg-gray-50 dark:hover:bg-gray-800') +
+        '">' + icon('star', { size: 16 }) + (saved ? t('campaign.unfavorite') : t('campaign.favorite')) + '</button>' +
+        '<button type="button" data-share aria-label="' + esc(t('common.share')) +
+        '" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-themed text-body transition hover:bg-gray-50 dark:hover:bg-gray-800">' +
+        icon('share', { size: 16 }) + '</button></div></div>' +
+        '<dl class="mt-5 space-y-2 border-t border-themed pt-4 text-sm">' +
+        '<div class="flex justify-between gap-3"><dt class="text-muted">' + t('campaign.model') + '</dt>' +
+        '<dd class="min-w-0 text-right font-medium text-heading">' + t('model.' + campaign.model) + '</dd></div>' +
+        '<div class="flex justify-between gap-3"><dt class="text-muted">' + t('editor.fieldDeadline') + '</dt>' +
+        '<dd class="min-w-0 text-right font-medium text-heading">' + UI.fmtDate(campaign.deadlineAt) + '</dd></div>' +
+        '<div class="flex justify-between gap-3"><dt class="text-muted">' + t('campaign.rewards') + '</dt>' +
+        '<dd class="min-w-0 text-right font-medium text-heading">' + openRewards + ' / ' + campaign.rewards.length +
+        '</dd></div></dl>' +
+        '<p class="mt-3 text-xs text-muted">' + t('modelShort.' + campaign.model) + '</p></div>' +
+        (!live ? '<div class="mt-5">' + UI.outcomeNotice(campaign, st.pledges, now) + '</div>' : '') +
+        (creator
+          ? '<div class="surface-card mt-5 rounded-2xl border p-6">' +
+            '<h2 class="text-sm font-semibold text-heading">' + t('campaign.aboutCreator') + '</h2>' +
+            '<div class="mt-4 flex min-w-0 items-center gap-3">' +
+            UI.avatar({ src: creator.avatar, name: creator.name }, 'lg') +
+            '<div class="min-w-0"><p class="truncate font-semibold text-heading">' + esc(creator.name) + '</p>' +
+            '<p class="truncate text-xs text-muted">' + esc(creator.city) + '</p></div></div>' +
+            '<p class="mt-4 text-sm leading-relaxed text-muted">' + esc(creator.bio) + '</p>' +
+            '<p class="mt-3 inline-flex items-center gap-1.5 text-xs text-muted">' + icon('target', { size: 13 }) +
+            t('campaign.creatorCampaigns', { count: creator.campaignCount }) + '</p></div>'
+          : '') +
+        '</aside>';
+
+      page.innerHTML =
+        '<div class="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">' +
+        UI.breadcrumb([
+          { label: t('nav.home'), href: 'index.html' },
+          { label: t('nav.discover'), href: 'campanhas.html' },
+          { label: campaign.title },
+        ]) +
+        '<div class="mt-5 grid gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">' +
+        '<div class="min-w-0">' +
+        '<div class="flex flex-wrap items-center gap-2">' +
+        (category
+          ? '<a href="categoria.html?slug=' + encodeURIComponent(category.slug) +
+            '" class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium" style="background-color:' +
+            category.color + '1a;color:' + category.color + '">' + icon(category.icon, { size: 12 }) +
+            esc(category.name) + '</a>'
+          : '') +
+        UI.campaignStatusPill(live ? 'no-ar' : 'encerrada') +
+        UI.modelPill(campaign.model, true) +
+        '</div>' +
+        '<h1 class="mt-3 text-title-sm font-bold text-heading sm:text-title-md">' + esc(campaign.title) + '</h1>' +
+        '<p class="mt-3 text-base leading-relaxed text-muted">' + esc(campaign.tagline) + '</p>' +
+        '<img src="' + esc(Data.cfImage(campaign.coverSeed, 1400, 800)) + '" alt="' + esc(campaign.title) +
+        '" class="mt-6 aspect-[16/9] w-full rounded-2xl object-cover"/>' +
+        '<div class="mt-8">' + UI.tabs(tabItems, activeTab) + '</div>' +
+        '</div>' + aside + '</div></div>';
+    };
+
+    window.onTabChange = function (index) {
+      activeTab = index;
+      window.renderPage();
+    };
+
+    /** Abre o rascunho de apoio e vai para a tela de apoiar. */
+    function startPledge(rewardId, minAmount) {
+      const st = CF.get();
+      const campaign = Query.campaignBySlug(st.campaigns, slug);
+      if (!campaign) return;
+      Draft.start(campaign.id, rewardId, minAmount);
+      window.location.href = 'apoiar.html?slug=' + encodeURIComponent(campaign.slug);
+    }
+
+    document.addEventListener('click', function (e) {
+      const st = CF.get();
+      const campaign = Query.campaignBySlug(st.campaigns, slug);
+      if (!campaign) return;
+
+      const faq = e.target.closest('[data-faq]');
+      if (faq) {
+        const index = Number(faq.getAttribute('data-faq'));
+        openFaq = openFaq === index ? null : index;
+        window.renderPage();
+        return;
+      }
+
+      const reward = e.target.closest('[data-reward]');
+      if (reward && !reward.disabled) {
+        const r = campaign.rewards.find(function (x) { return x.id === Number(reward.getAttribute('data-reward')); });
+        if (r) startPledge(r.id, r.minAmount);
+        return;
+      }
+
+      if (e.target.closest('[data-no-reward]')) {
+        startPledge(null, 0);
+        return;
+      }
+
+      const start = e.target.closest('[data-start-pledge]');
+      if (start) {
+        Draft.start(campaign.id);
+        return;
+      }
+
+      if (e.target.closest('[data-favorite]')) {
+        const wasSaved = UIState.isFavorite(campaign.id);
+        UIState.toggleFavorite(campaign.id);
+        UI.notify(wasSaved ? UI.t('toast.favoriteRemoved') : UI.t('toast.favoriteAdded'), 'success');
+        window.renderPage();
+        return;
+      }
+
+      if (e.target.closest('[data-share]')) {
+        UI.copyText(window.location.href);
+        UI.notify(UI.t('toast.copied'), 'success');
+      }
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

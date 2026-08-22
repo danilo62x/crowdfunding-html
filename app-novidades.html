@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Novidades — Vaquinha</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/cf.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const control =
+      'focus-ring w-full rounded-lg border border-themed bg-transparent px-3.5 py-2.5 text-sm text-body placeholder:text-muted';
+
+    let campaignFilter = '0';
+    let form = null;
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      const st = CF.get();
+      const now = UI.now();
+
+      UI.setTitle(t('updatesAdmin.title'));
+
+      const mine = st.campaigns.filter(function (c) { return c.creatorId === Data.DEMO_CREATOR_ID; });
+      const mineIds = new Set(mine.map(function (c) { return c.id; }));
+
+      const rows = st.updates
+        .filter(function (u) { return mineIds.has(u.campaignId); })
+        .filter(function (u) { return campaignFilter === '0' ? true : u.campaignId === Number(campaignFilter); })
+        .sort(function (a, b) { return a.at < b.at ? 1 : -1; });
+
+      const list =
+        rows.length === 0
+          ? UI.emptyState({
+              icon: 'megaphone',
+              title: t('updatesAdmin.empty'),
+              description: t('updatesAdmin.emptyDesc'),
+            })
+          : '<div class="space-y-4">' +
+            rows
+              .map(function (update) {
+                const campaign = st.campaigns.find(function (c) { return c.id === update.campaignId; });
+                const scheduled = update.scheduledAt !== null && new Date(update.scheduledAt).getTime() > now;
+                return (
+                  '<article class="surface-card min-w-0 rounded-2xl border p-5">' +
+                  '<div class="flex flex-wrap items-center gap-2 text-xs">' +
+                  '<span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium ' +
+                  (update.publicPost
+                    ? 'bg-success-50 text-success-700 dark:bg-success-500/15 dark:text-success-500'
+                    : 'bg-warning-50 text-warning-700 dark:bg-warning-500/15 dark:text-warning-500') +
+                  '">' + icon(update.publicPost ? 'globe' : 'lock', { size: 11 }) +
+                  (update.publicPost ? t('updatesAdmin.audiencePublic') : t('updatesAdmin.audienceBackers')) +
+                  '</span>' +
+                  '<span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium ' +
+                  (scheduled
+                    ? 'bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-400'
+                    : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300') +
+                  '">' + icon(scheduled ? 'clock' : 'check', { size: 11 }) +
+                  (scheduled ? t('updatesAdmin.statusScheduled') : t('updatesAdmin.statusPublished')) + '</span>' +
+                  '<span class="truncate text-muted">' + esc(campaign ? campaign.title : '') + '</span>' +
+                  '<span class="ml-auto text-muted">' +
+                  (scheduled ? UI.fmtDate(update.at) : UI.timeAgo(update.at)) + '</span></div>' +
+                  '<h3 class="mt-3 min-w-0 text-base font-semibold text-heading">' + esc(update.title) + '</h3>' +
+                  '<p class="mt-2 min-w-0 text-sm leading-relaxed text-muted">' + esc(update.body) + '</p>' +
+                  '<div class="mt-4 flex flex-wrap gap-2">' +
+                  (scheduled
+                    ? '<button type="button" data-publish-update="' + update.id +
+                      '" class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand-500 px-3 text-xs font-medium text-white transition hover:bg-brand-600">' +
+                      icon('megaphone', { size: 14 }) + t('updatesAdmin.publishNow') + '</button>'
+                    : '') +
+                  '<button type="button" data-edit-update="' + update.id +
+                  '" class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-themed px-3 text-xs font-medium text-body transition hover:bg-gray-50 dark:hover:bg-gray-800">' +
+                  icon('edit', { size: 14 }) + t('common.edit') + '</button>' +
+                  '<button type="button" data-remove-update="' + update.id +
+                  '" class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-themed px-3 text-xs font-medium text-body transition hover:text-error-500">' +
+                  icon('trash', { size: 14 }) + t('common.remove') + '</button></div></article>'
+                );
+              })
+              .join('') +
+            '</div>';
+
+      const modalBody = form
+        ? '<div class="space-y-4">' +
+          '<label class="block min-w-0 space-y-1.5"><span class="text-sm font-medium text-heading">' +
+          t('updatesAdmin.fieldCampaign') + '</span>' +
+          '<select data-form="campaignId" class="' + control + '">' +
+          mine
+            .map(function (c) {
+              return '<option value="' + c.id + '"' + (String(c.id) === form.campaignId ? ' selected' : '') + '>' +
+                esc(c.title) + '</option>';
+            })
+            .join('') +
+          '</select></label>' +
+          '<label class="block min-w-0 space-y-1.5"><span class="text-sm font-medium text-heading">' +
+          t('updatesAdmin.fieldTitle') + '</span>' +
+          '<input data-form="title" value="' + esc(form.title) + '" class="' + control + '"/></label>' +
+          '<label class="block min-w-0 space-y-1.5"><span class="text-sm font-medium text-heading">' +
+          t('updatesAdmin.fieldBody') + '</span>' +
+          '<textarea data-form="body" rows="5" class="' + control + '">' + esc(form.body) + '</textarea></label>' +
+          '<div class="flex min-w-0 items-start gap-3 rounded-xl border border-themed p-4">' +
+          UI.switchToggle(form.publicPost, 'data-toggle-public') +
+          '<div class="min-w-0"><p class="text-sm font-medium text-heading">' + t('updatesAdmin.audience') + '</p>' +
+          '<p class="mt-0.5 text-xs text-muted">' +
+          (form.publicPost ? t('updatesAdmin.audiencePublic') : t('updatesAdmin.audienceBackers')) + '</p></div></div>' +
+          '<div class="flex min-w-0 flex-col gap-3 rounded-xl border border-themed p-4 sm:flex-row sm:items-center">' +
+          '<div class="flex min-w-0 flex-1 items-start gap-3">' +
+          UI.switchToggle(form.scheduled, 'data-toggle-scheduled') +
+          '<div class="min-w-0"><p class="text-sm font-medium text-heading">' + t('updatesAdmin.schedule') + '</p>' +
+          '<p class="mt-0.5 text-xs text-muted">' +
+          (form.scheduled ? t('updatesAdmin.scheduleLater') : t('updatesAdmin.scheduleNow')) + '</p></div></div>' +
+          (form.scheduled
+            ? '<input data-form="scheduledAt" type="date" value="' + esc(form.scheduledAt) + '" class="' + control +
+              ' sm:w-48"/>'
+            : '') +
+          '</div></div>'
+        : '';
+
+      const modalFooter =
+        '<button type="button" data-modal-close class="h-10 rounded-lg border border-themed px-4 text-sm font-medium text-body">' +
+        t('common.cancel') + '</button>' +
+        '<button type="button" data-save-update class="h-10 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition hover:bg-brand-600">' +
+        t('common.save') + '</button>';
+
+      document.getElementById('page').innerHTML =
+        UI.pageHeader({
+          title: t('updatesAdmin.title'),
+          subtitle: t('updatesAdmin.subtitle'),
+          action:
+            '<button type="button" data-new-update class="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition hover:bg-brand-600">' +
+            icon('plus', { size: 16 }) + t('updatesAdmin.new') + '</button>',
+        }) +
+        UI.filterBar({
+          children: UI.filterSelect({
+            name: 'campaign',
+            label: t('updatesAdmin.fieldCampaign'),
+            value: campaignFilter,
+            options: [{ value: '0', label: t('backersAdmin.allCampaigns') }].concat(
+              mine.map(function (c) { return { value: c.id, label: c.title }; })
+            ),
+          }),
+          action: '<span class="text-sm text-muted">' + t('updatesAdmin.count', { count: rows.length }) + '</span>',
+        }) +
+        list +
+        UI.modal('cf-update-modal', {
+          title: form && form.id === null ? t('updatesAdmin.new') : t('updatesAdmin.edit'),
+          size: 'lg',
+          body: modalBody,
+          footer: modalFooter,
+        });
+
+      if (form) UI.openModal('cf-update-modal');
+    };
+
+    document.addEventListener('input', function (e) {
+      const field = e.target.closest('[data-form]');
+      if (field && form) form[field.getAttribute('data-form')] = field.value;
+    });
+
+    document.addEventListener('change', function (e) {
+      const filter = e.target.closest('[data-filter]');
+      if (filter) {
+        campaignFilter = filter.value;
+        window.renderPage();
+        return;
+      }
+      const field = e.target.closest('[data-form]');
+      if (field && form) form[field.getAttribute('data-form')] = field.value;
+    });
+
+    document.addEventListener('click', function (e) {
+      const t = UI.t;
+      const st = CF.get();
+      const mine = st.campaigns.filter(function (c) { return c.creatorId === Data.DEMO_CREATOR_ID; });
+
+      if (e.target.closest('[data-new-update]')) {
+        form = {
+          id: null,
+          campaignId: String(mine[0] ? mine[0].id : ''),
+          title: '',
+          body: '',
+          publicPost: true,
+          scheduled: false,
+          scheduledAt: Format.toDateInput(new Date().toISOString()),
+        };
+        window.renderPage();
+        return;
+      }
+
+      const edit = e.target.closest('[data-edit-update]');
+      if (edit) {
+        const update = st.updates.find(function (u) { return u.id === Number(edit.getAttribute('data-edit-update')); });
+        if (!update) return;
+        form = {
+          id: update.id,
+          campaignId: String(update.campaignId),
+          title: update.title,
+          body: update.body,
+          publicPost: update.publicPost,
+          scheduled: update.scheduledAt !== null,
+          scheduledAt: Format.toDateInput(update.scheduledAt || update.at),
+        };
+        window.renderPage();
+        return;
+      }
+
+      if (e.target.closest('[data-toggle-public]') && form) {
+        form.publicPost = !form.publicPost;
+        window.renderPage();
+        return;
+      }
+
+      if (e.target.closest('[data-toggle-scheduled]') && form) {
+        form.scheduled = !form.scheduled;
+        window.renderPage();
+        return;
+      }
+
+      if (e.target.closest('[data-save-update]') && form) {
+        if (!form.title.trim() || !form.campaignId) {
+          UI.notify(t('validation.required'), 'error');
+          return;
+        }
+        const scheduledAt = form.scheduled ? Format.fromDateInput(form.scheduledAt, false) : null;
+        if (form.id === null) {
+          CF.addUpdate({
+            campaignId: Number(form.campaignId),
+            title: form.title.trim(),
+            body: form.body.trim(),
+            publicPost: form.publicPost,
+            scheduledAt: scheduledAt,
+          });
+        } else {
+          CF.editUpdate(form.id, {
+            campaignId: Number(form.campaignId),
+            title: form.title.trim(),
+            body: form.body.trim(),
+            publicPost: form.publicPost,
+            scheduledAt: scheduledAt,
+            at: scheduledAt || new Date().toISOString(),
+          });
+        }
+        form = null;
+        UI.closeModal('cf-update-modal');
+        UI.notify(t('toast.saved'), 'success');
+        window.renderPage();
+        return;
+      }
+
+      const publish = e.target.closest('[data-publish-update]');
+      if (publish) {
+        CF.publishUpdate(Number(publish.getAttribute('data-publish-update')));
+        UI.notify(t('toast.updatePublished'), 'success');
+        window.renderPage();
+        return;
+      }
+
+      const remove = e.target.closest('[data-remove-update]');
+      if (remove) {
+        if (window.confirm(t('updatesAdmin.removeConfirm'))) {
+          CF.removeUpdate(Number(remove.getAttribute('data-remove-update')));
+          UI.notify(t('toast.removed'), 'warning');
+          window.renderPage();
+        }
+        return;
+      }
+
+      if (e.target.closest('[data-modal-close]')) form = null;
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

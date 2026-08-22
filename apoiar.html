@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Apoiar — Vaquinha</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/cf.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="public">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const slug = new URLSearchParams(window.location.search).get('slug') || '';
+
+    /** Taxa mostrada no resumo — a mesma do texto de "como funciona". */
+    const FEE_RATE = 0.09;
+
+    const control =
+      'focus-ring w-full rounded-lg border bg-transparent px-3.5 py-2.5 text-sm text-body placeholder:text-muted';
+
+    let submitted = false;
+    let sending = false;
+    let done = null; // { amount, anonymous }
+    let wasLive = null;
+
+    function currentCampaign() {
+      return Query.campaignBySlug(CF.get().campaigns, slug);
+    }
+
+    function currentReward(campaign) {
+      const draft = Draft.get();
+      if (!campaign || draft.campaignId !== campaign.id || draft.rewardId === null) return null;
+      return campaign.rewards.find(function (r) { return r.id === draft.rewardId; }) || null;
+    }
+
+    function currentErrors(campaign) {
+      const draft = Draft.get();
+      return Query.validatePledge(draft.amount, currentReward(campaign), draft.address, CF.get().pledges);
+    }
+
+    /** Mensagem de erro com o valor mínimo já formatado em moeda. */
+    function errMsg(error) {
+      if (!error) return '';
+      return error.params && error.params.min != null
+        ? UI.t(error.key, { min: UI.fmtMoney(Number(error.params.min)) })
+        : UI.t(error.key);
+    }
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      const st = CF.get();
+      const now = UI.now();
+      const page = document.getElementById('page');
+      const campaign = currentCampaign();
+
+      if (!campaign) {
+        UI.setTitle(t('detail.notFound'));
+        page.innerHTML =
+          '<div class="mx-auto max-w-3xl px-4 py-20 sm:px-6">' +
+          UI.emptyState({
+            icon: 'search',
+            title: t('detail.notFound'),
+            description: t('detail.notFoundDesc'),
+            action:
+              '<a href="campanhas.html" class="inline-flex h-11 items-center gap-2 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white transition hover:bg-brand-600">' +
+              t('detail.backToDiscover') + '</a>',
+          }) +
+          '</div>';
+        return;
+      }
+
+      UI.setTitle(t('back.title', { name: campaign.title }));
+
+      // Entrar direto na URL de apoio abre um rascunho novo para esta campanha.
+      if (Draft.get().campaignId !== campaign.id) Draft.start(campaign.id, null, Query.MIN_FREE_AMOUNT);
+
+      const live = Query.isLive(campaign, now);
+      wasLive = live;
+
+      // ---- Campanha encerrada ----
+      if (!live) {
+        page.innerHTML =
+          '<div class="mx-auto max-w-3xl px-4 py-16 sm:px-6">' +
+          UI.emptyState({
+            icon: 'clock',
+            title: t('back.closedTitle'),
+            description: t('back.closedDesc'),
+            action:
+              '<a href="campanha.html?slug=' + encodeURIComponent(campaign.slug) +
+              '" class="inline-flex h-11 items-center gap-2 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white transition hover:bg-brand-600">' +
+              icon('arrow-left', { size: 16 }) + t('back.backToCampaign') + '</a>',
+          }) +
+          '</div>';
+        return;
+      }
+
+      // ---- Confirmação ----
+      if (done) {
+        page.innerHTML =
+          '<div class="mx-auto max-w-2xl px-4 py-16 sm:px-6">' +
+          '<div class="surface-card rounded-2xl border p-8 text-center">' +
+          '<span class="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-success-50 text-success-600 dark:bg-success-500/15">' +
+          icon('check-circle', { size: 30 }) + '</span>' +
+          '<h1 class="mt-6 text-title-sm font-bold text-heading">' + t('back.thanksTitle') + '</h1>' +
+          '<p class="mt-3 text-sm leading-relaxed text-muted">' +
+          t('back.thanksDesc', { amount: UI.fmtMoney(done.amount) }) + '</p>' +
+          (done.anonymous ? '<p class="mt-2 text-sm text-muted">' + t('back.thanksAnonymous') + '</p>' : '') +
+          '<div class="mt-8 text-left">' + UI.goalBar(campaign, st.pledges, { now: now }) + '</div>' +
+          '<div class="mt-8 flex flex-wrap justify-center gap-3">' +
+          '<a href="campanha.html?slug=' + encodeURIComponent(campaign.slug) +
+          '" class="inline-flex h-11 items-center gap-2 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white transition hover:bg-brand-600">' +
+          icon('arrow-left', { size: 16 }) + t('back.backToCampaign') + '</a>' +
+          '<button type="button" data-new-pledge class="inline-flex h-11 items-center gap-2 rounded-lg border border-themed px-5 text-sm font-medium text-body transition hover:bg-gray-50 dark:hover:bg-gray-800">' +
+          icon('heart', { size: 16 }) + t('back.newPledge') + '</button></div></div></div>';
+        return;
+      }
+
+      // ---- Formulário ----
+      const draft = Draft.get();
+      const reward = currentReward(campaign);
+      const errors = currentErrors(campaign);
+      const showAmountError = submitted && errors.amount;
+      const showAddressError = submitted && errors.address;
+      const showRewardError = submitted && errors.reward;
+
+      const suggestions = reward
+        ? [reward.minAmount, Math.round(reward.minAmount * 1.5), reward.minAmount * 2]
+        : [Query.MIN_FREE_AMOUNT, 25, 50, 100];
+
+      const noRewardPicked = draft.rewardId === null;
+
+      const rewardSection =
+        '<section><h2 class="text-lg font-semibold text-heading">' + t('back.chooseReward') + '</h2>' +
+        '<button type="button" data-pick-none class="mt-4 flex w-full min-w-0 items-start gap-3 rounded-2xl border p-5 text-left transition ' +
+        (noRewardPicked ? 'border-brand-500 ring-2 ring-brand-500/20' : 'border-themed hover:border-brand-300') + '">' +
+        '<span class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ' +
+        (noRewardPicked ? 'border-brand-500 bg-brand-500 text-white' : 'border-gray-300') + '">' +
+        (noRewardPicked ? icon('check', { size: 12, strokeWidth: 3 }) : '') + '</span>' +
+        '<span class="min-w-0"><span class="block font-semibold text-heading">' + t('back.noReward') + '</span>' +
+        '<span class="mt-1 block text-sm text-muted">' +
+        t('back.noRewardDesc', { min: UI.fmtMoney(Query.MIN_FREE_AMOUNT) }) + '</span></span></button>' +
+        '<div class="mt-4 grid gap-4 sm:grid-cols-2">' +
+        campaign.rewards
+          .map(function (r) {
+            return UI.rewardCard(r, st.pledges, { selectable: true, selected: draft.rewardId === r.id });
+          })
+          .join('') +
+        '</div>' +
+        (showRewardError
+          ? '<p class="mt-3 rounded-lg bg-error-50 px-4 py-2 text-sm text-error-600 dark:bg-error-500/15 dark:text-error-500">' +
+            UI.t(errors.reward.key) + '</p>'
+          : '') +
+        '</section>';
+
+      const amountSection =
+        '<section><h2 class="text-lg font-semibold text-heading">' + t('back.amountStep') + '</h2>' +
+        '<p class="mt-1 text-sm text-muted">' +
+        (reward
+          ? t('back.minLabel', { amount: UI.fmtMoney(reward.minAmount) })
+          : t('back.noRewardDesc', { min: UI.fmtMoney(Query.MIN_FREE_AMOUNT) })) +
+        '</p>' +
+        '<div class="mt-4 max-w-xs">' +
+        '<label for="pledge-amount" class="mb-1.5 block text-sm font-medium text-heading">' + t('back.amount') + '</label>' +
+        '<input id="pledge-amount" data-field="amount" type="number" min="0" step="5" inputmode="numeric" value="' +
+        (draft.amount || '') + '" class="' + control + ' ' +
+        (showAmountError ? 'border-error-500' : 'border-themed') + '"/>' +
+        '<p id="cf-amount-hint" class="mt-1.5 text-xs ' + (showAmountError ? 'text-error-500' : 'text-muted') + '">' +
+        esc(showAmountError ? errMsg(errors.amount) : t('back.amountHint')) + '</p></div>' +
+        '<div class="mt-4"><p class="text-xs tracking-wider text-muted uppercase">' + t('back.suggestions') + '</p>' +
+        '<div class="mt-2 flex flex-wrap gap-2">' +
+        suggestions
+          .map(function (value) {
+            return (
+              '<button type="button" data-suggestion="' + value + '" class="h-9 rounded-lg border px-4 text-sm font-medium transition ' +
+              (draft.amount === value
+                ? 'border-brand-500 bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-400'
+                : 'border-themed text-body hover:bg-gray-50 dark:hover:bg-gray-800') +
+              '">' + UI.fmtMoney(value) + '</button>'
+            );
+          })
+          .join('') +
+        '</div></div></section>';
+
+      // O endereço só existe quando a recompensa é física.
+      const addressBlock =
+        reward && reward.physical
+          ? '<div class="mt-4"><label for="pledge-address" class="mb-1.5 block text-sm font-medium text-heading">' +
+            t('back.address') + '</label>' +
+            '<textarea id="pledge-address" data-field="address" rows="3" placeholder="' +
+            esc(t('back.addressPlaceholder')) + '" class="' + control + ' ' +
+            (showAddressError ? 'border-error-500' : 'border-themed') + '">' + esc(draft.address) + '</textarea>' +
+            '<p id="cf-address-hint" class="mt-1.5 text-xs ' + (showAddressError ? 'text-error-500' : 'text-muted') + '">' +
+            esc(showAddressError ? UI.t(errors.address.key) : t('back.addressHint')) + '</p></div>'
+          : '<p class="mt-4 inline-flex items-center gap-2 rounded-lg border border-dashed border-themed px-4 py-2.5 text-xs text-muted">' +
+            icon('zap', { size: 14 }) + t('back.digitalNoAddress') + '</p>';
+
+      const dataSection =
+        '<section><h2 class="text-lg font-semibold text-heading">' + t('back.dataStep') + '</h2>' +
+        '<div class="mt-4 grid gap-4 sm:grid-cols-2">' +
+        '<div class="min-w-0"><label for="pledge-name" class="mb-1.5 block text-sm font-medium text-heading">' +
+        t('back.name') + '</label>' +
+        '<input id="pledge-name" data-field="name" value="' + esc(draft.name) + '" class="' + control + ' border-themed"/></div>' +
+        '<div class="min-w-0"><label for="pledge-email" class="mb-1.5 block text-sm font-medium text-heading">' +
+        t('back.email') + '</label>' +
+        '<input id="pledge-email" data-field="email" type="email" value="' + esc(draft.email) + '" class="' + control +
+        ' border-themed"/></div></div>' +
+        addressBlock +
+        '<div class="mt-5 flex min-w-0 items-start gap-3 rounded-xl border border-themed p-4">' +
+        UI.switchToggle(draft.anonymous, 'data-toggle-anonymous') +
+        '<div class="min-w-0"><p class="text-sm font-medium text-heading">' + t('back.anonymous') + '</p>' +
+        '<p class="mt-0.5 text-xs leading-relaxed text-muted">' + t('back.anonymousHint') + '</p></div></div>' +
+        '<div class="mt-4"><label for="pledge-note" class="mb-1.5 block text-sm font-medium text-heading">' +
+        t('back.note') + ' <span class="text-xs font-normal text-muted">(' + t('common.optional') + ')</span></label>' +
+        '<textarea id="pledge-note" data-field="note" rows="2" placeholder="' + esc(t('back.notePlaceholder')) +
+        '" class="' + control + ' border-themed">' + esc(draft.note) + '</textarea></div></section>';
+
+      const aside =
+        '<aside class="min-w-0 lg:sticky lg:top-24 lg:self-start">' +
+        '<div class="surface-card rounded-2xl border p-6 shadow-theme-sm">' +
+        '<div class="flex min-w-0 items-center gap-3">' +
+        '<img src="' + esc(Data.cfImage(campaign.coverSeed, 160, 160)) +
+        '" alt="" class="h-14 w-14 shrink-0 rounded-xl object-cover"/>' +
+        '<div class="min-w-0"><p class="truncate text-sm font-semibold text-heading">' + esc(campaign.title) + '</p>' +
+        '<p class="truncate text-xs text-muted">' + t('model.' + campaign.model) + '</p></div></div>' +
+        '<h2 class="mt-6 text-sm font-semibold text-heading">' + t('back.summary') + '</h2>' +
+        '<div id="cf-summary">' + renderSummary(campaign) + '</div>' +
+        '<p class="mt-4 text-xs leading-relaxed text-muted">' + t('modelDesc.' + campaign.model) + '</p>' +
+        '</div></aside>';
+
+      page.innerHTML =
+        '<div class="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">' +
+        UI.breadcrumb([
+          { label: t('nav.discover'), href: 'campanhas.html' },
+          { label: campaign.title, href: 'campanha.html?slug=' + encodeURIComponent(campaign.slug) },
+          { label: t('campaign.backThis') },
+        ]) +
+        '<header class="mt-5"><h1 class="text-title-sm font-bold text-heading">' +
+        t('back.title', { name: campaign.title }) + '</h1>' +
+        '<p class="mt-2 max-w-2xl text-sm text-muted">' + t('back.subtitle') + '</p></header>' +
+        '<form id="cf-back-form" class="mt-8 grid gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">' +
+        '<div class="min-w-0 space-y-8">' + rewardSection + amountSection + dataSection + '</div>' +
+        aside + '</form></div>';
+    };
+
+    /** Resumo + botão + lista de erros. Redesenhado sozinho a cada digitação. */
+    function renderSummary(campaign) {
+      const t = UI.t, esc = UI.esc, icon = UI.icon;
+      const draft = Draft.get();
+      const reward = currentReward(campaign);
+      const errors = currentErrors(campaign);
+      const fee = Math.round(draft.amount * FEE_RATE * 100) / 100;
+
+      return (
+        '<dl class="mt-3 space-y-2 text-sm">' +
+        '<div class="flex justify-between gap-3"><dt class="text-muted">' + t('back.summaryReward') + '</dt>' +
+        '<dd class="min-w-0 truncate text-right font-medium text-heading">' +
+        esc(reward ? reward.title : t('campaign.noReward')) + '</dd></div>' +
+        '<div class="flex justify-between gap-3"><dt class="text-muted">' + t('back.summaryAmount') + '</dt>' +
+        '<dd class="font-medium text-heading">' + UI.fmtMoney(draft.amount) + '</dd></div>' +
+        '<div class="flex justify-between gap-3"><dt class="text-muted">' + t('back.summaryFee') + '</dt>' +
+        '<dd class="font-medium text-heading">' + UI.fmtMoney(fee) + '</dd></div>' +
+        (reward
+          ? '<div class="flex justify-between gap-3"><dt class="text-muted">' + t('back.summaryDelivery') + '</dt>' +
+            '<dd class="min-w-0 truncate text-right font-medium text-heading">' +
+            UI.fmtMonthYear(reward.deliveryAt) + '</dd></div>'
+          : '') +
+        '<div class="flex justify-between gap-3"><dt class="text-muted">' + t('back.summaryShipping') + '</dt>' +
+        '<dd class="min-w-0 truncate text-right font-medium text-heading">' +
+        (reward && reward.physical ? t('campaign.physical') : t('campaign.digital')) + '</dd></div></dl>' +
+        '<div class="mt-4 flex items-baseline justify-between gap-3 border-t border-themed pt-4">' +
+        '<span class="text-sm text-muted">' + t('back.summaryTotal') + '</span>' +
+        '<span class="text-title-sm font-bold text-heading">' + UI.fmtMoney(draft.amount) + '</span></div>' +
+        '<button type="submit" form="cf-back-form"' + (sending ? ' disabled' : '') +
+        ' class="focus-ring mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-brand-500 text-sm font-medium text-white transition hover:bg-brand-600 disabled:opacity-60">' +
+        (sending
+          ? '<span class="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white"></span>'
+          : icon('heart', { size: 18 })) +
+        (sending ? t('back.submitting') : t('back.submit')) + '</button>' +
+        (submitted && Query.hasErrors(errors)
+          ? '<ul class="mt-3 space-y-1 rounded-lg bg-error-50 px-4 py-3 text-xs text-error-600 dark:bg-error-500/15 dark:text-error-500">' +
+            (errors.reward ? '<li>' + esc(UI.t(errors.reward.key)) + '</li>' : '') +
+            (errors.amount ? '<li>' + esc(errMsg(errors.amount)) + '</li>' : '') +
+            (errors.address ? '<li>' + esc(UI.t(errors.address.key)) + '</li>' : '') +
+            '</ul>'
+          : '')
+      );
+    }
+
+    /** Atualiza só o que deriva do valor/endereço, para não perder o cursor. */
+    function syncDerived() {
+      const campaign = currentCampaign();
+      if (!campaign) return;
+      const box = document.getElementById('cf-summary');
+      if (box) box.innerHTML = renderSummary(campaign);
+
+      const errors = currentErrors(campaign);
+      const amountHint = document.getElementById('cf-amount-hint');
+      if (amountHint) {
+        const bad = submitted && errors.amount;
+        amountHint.className = 'mt-1.5 text-xs ' + (bad ? 'text-error-500' : 'text-muted');
+        amountHint.textContent = bad ? errMsg(errors.amount) : UI.t('back.amountHint');
+      }
+      const addressHint = document.getElementById('cf-address-hint');
+      if (addressHint) {
+        const bad = submitted && errors.address;
+        addressHint.className = 'mt-1.5 text-xs ' + (bad ? 'text-error-500' : 'text-muted');
+        addressHint.textContent = bad ? UI.t(errors.address.key) : UI.t('back.addressHint');
+      }
+    }
+
+    // O relógio global só interessa aqui para um caso: o prazo vencer com a
+    // pessoa na tela. Fora isso, redesenhar apagaria o que ela está digitando.
+    window.onTick = function () {
+      const campaign = currentCampaign();
+      if (!campaign) return;
+      if (Query.isLive(campaign, UI.now()) !== wasLive) window.renderPage();
+    };
+
+    document.addEventListener('input', function (e) {
+      const field = e.target.closest('[data-field]');
+      if (!field) return;
+      const name = field.getAttribute('data-field');
+      const draft = Draft.get();
+      if (name === 'amount') Draft.setAmount(Number(field.value));
+      else if (name === 'address') Draft.setAddress(field.value);
+      else if (name === 'note') Draft.setNote(field.value);
+      else if (name === 'name') Draft.setContact(field.value, draft.email);
+      else if (name === 'email') Draft.setContact(draft.name, field.value);
+      syncDerived();
+    });
+
+    document.addEventListener('click', function (e) {
+      const campaign = currentCampaign();
+      if (!campaign) return;
+
+      if (e.target.closest('[data-new-pledge]')) {
+        done = null;
+        submitted = false;
+        Draft.reset();
+        Draft.start(campaign.id, null, Query.MIN_FREE_AMOUNT);
+        window.renderPage();
+        return;
+      }
+
+      if (e.target.closest('[data-pick-none]')) {
+        Draft.setReward(null, 0);
+        if (Draft.get().amount < Query.MIN_FREE_AMOUNT) Draft.setAmount(Query.MIN_FREE_AMOUNT);
+        window.renderPage();
+        return;
+      }
+
+      const suggestion = e.target.closest('[data-suggestion]');
+      if (suggestion) {
+        Draft.setAmount(Number(suggestion.getAttribute('data-suggestion')));
+        window.renderPage();
+        return;
+      }
+
+      const reward = e.target.closest('[data-reward]');
+      if (reward) {
+        const picked = campaign.rewards.find(function (r) {
+          return r.id === Number(reward.getAttribute('data-reward'));
+        });
+        if (!picked) return;
+        // Faixa esgotada não pode ser escolhida — avisa e mantém a anterior.
+        if (Query.isSoldOut(picked, CF.get().pledges)) {
+          UI.notify(UI.t('toast.rewardSoldOut'), 'warning');
+          return;
+        }
+        Draft.setReward(picked.id, picked.minAmount);
+        window.renderPage();
+        return;
+      }
+
+      if (e.target.closest('[data-toggle-anonymous]')) {
+        Draft.setAnonymous(!Draft.get().anonymous);
+        window.renderPage();
+      }
+    });
+
+    document.addEventListener('submit', function (e) {
+      const form = e.target.closest('#cf-back-form');
+      if (!form) return;
+      e.preventDefault();
+
+      const campaign = currentCampaign();
+      if (!campaign) return;
+
+      submitted = true;
+      const errors = currentErrors(campaign);
+      if (Query.hasErrors(errors)) {
+        syncDerived();
+        // Realça as bordas dos campos com problema.
+        const amountInput = document.getElementById('pledge-amount');
+        if (amountInput) {
+          amountInput.classList.toggle('border-error-500', !!errors.amount);
+          amountInput.classList.toggle('border-themed', !errors.amount);
+        }
+        const addressInput = document.getElementById('pledge-address');
+        if (addressInput) {
+          addressInput.classList.toggle('border-error-500', !!errors.address);
+          addressInput.classList.toggle('border-themed', !errors.address);
+        }
+        UI.notify(UI.t('validation.required'), 'error');
+        return;
+      }
+
+      sending = true;
+      syncDerived();
+
+      window.setTimeout(function () {
+        const draft = Draft.get();
+        const reward = currentReward(campaign);
+        CF.back({
+          campaignId: campaign.id,
+          rewardId: reward ? reward.id : null,
+          amount: draft.amount,
+          address: reward && reward.physical ? draft.address.trim() : null,
+          anonymous: draft.anonymous,
+          note: draft.note.trim(),
+          name: draft.name.trim() || UI.t('campaign.anonymous'),
+          email: draft.email.trim() || 'apoiador.demo@vaquinha.com',
+        });
+        sending = false;
+        done = { amount: draft.amount, anonymous: draft.anonymous };
+        UI.notify(UI.t('toast.pledgeCreated'), 'success');
+        Draft.reset();
+        window.renderPage();
+      }, 500);
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

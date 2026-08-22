@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Como funciona — Vaquinha</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/cf.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="public">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const STEPS = [1, 2, 3, 4, 5];
+    const FAQS = [1, 2, 3, 4, 5, 6];
+    let openFaq = 1;
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon;
+      UI.setTitle(t('how.title'));
+
+      const models = [
+        {
+          key: 'tudo-ou-nada',
+          icon: 'target',
+          accent: 'text-brand-500',
+          wrap: 'border-brand-200 dark:border-brand-500/30',
+          bullets: [t('how.allBullet1'), t('how.allBullet2'), t('how.allBullet3')],
+        },
+        {
+          key: 'flexivel',
+          icon: 'hourglass',
+          accent: 'text-warning-500',
+          wrap: 'border-warning-200 dark:border-warning-500/30',
+          bullets: [t('how.flexBullet1'), t('how.flexBullet2'), t('how.flexBullet3')],
+        },
+      ];
+
+      const fees = [
+        { title: t('how.feePlatform'), desc: t('how.feePlatformDesc'), icon: 'layers' },
+        { title: t('how.feePayment'), desc: t('how.feePaymentDesc'), icon: 'credit-card' },
+        { title: t('how.feeTotal'), desc: t('how.feeTotalDesc'), icon: 'percent' },
+      ];
+
+      const modelsSection =
+        '<section class="mt-12">' +
+        '<h2 class="text-title-sm font-bold text-heading">' + t('how.modelsTitle') + '</h2>' +
+        '<p class="mt-2 max-w-3xl text-sm leading-relaxed text-muted">' + t('how.modelsIntro') + '</p>' +
+        '<div class="mt-6 grid gap-6 md:grid-cols-2">' +
+        models
+          .map(function (model) {
+            return (
+              '<article class="surface-card min-w-0 rounded-2xl border-2 p-6 ' + model.wrap + '">' +
+              '<span class="flex h-12 w-12 items-center justify-center rounded-xl border border-themed ' + model.accent + '">' +
+              icon(model.icon, { size: 22 }) + '</span>' +
+              '<h3 class="mt-4 text-lg font-bold text-heading">' + t('model.' + model.key) + '</h3>' +
+              '<p class="mt-1 text-sm font-medium text-muted">' + t('modelShort.' + model.key) + '</p>' +
+              '<p class="mt-3 text-sm leading-relaxed text-body">' + t('modelDesc.' + model.key) + '</p>' +
+              '<ul class="mt-4 space-y-2">' +
+              model.bullets
+                .map(function (bullet) {
+                  return (
+                    '<li class="flex min-w-0 gap-2 text-sm text-body">' +
+                    icon('check', { size: 16, className: 'mt-0.5 shrink-0 ' + model.accent }) +
+                    '<span class="min-w-0">' + UI.esc(bullet) + '</span></li>'
+                  );
+                })
+                .join('') +
+              '</ul></article>'
+            );
+          })
+          .join('') +
+        '</div></section>';
+
+      const feesSection =
+        '<section class="mt-14">' +
+        '<h2 class="text-title-sm font-bold text-heading">' + t('how.feesTitle') + '</h2>' +
+        '<p class="mt-2 max-w-3xl text-sm leading-relaxed text-muted">' + t('how.feesDesc') + '</p>' +
+        '<div class="mt-6 grid gap-4 sm:grid-cols-3">' +
+        fees
+          .map(function (fee) {
+            return (
+              '<div class="surface-card min-w-0 rounded-2xl border p-5">' +
+              '<span class="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-500 dark:bg-brand-500/15">' +
+              icon(fee.icon, { size: 18 }) + '</span>' +
+              '<p class="mt-3 font-semibold text-heading">' + UI.esc(fee.title) + '</p>' +
+              '<p class="mt-1 text-sm leading-relaxed text-muted">' + UI.esc(fee.desc) + '</p></div>'
+            );
+          })
+          .join('') +
+        '</div></section>';
+
+      const timelineSection =
+        '<section class="mt-14">' +
+        '<h2 class="text-title-sm font-bold text-heading">' + t('how.timelineTitle') + '</h2>' +
+        '<ol class="mt-6 space-y-6 border-l border-themed pl-6">' +
+        STEPS.map(function (n) {
+          return (
+            '<li class="relative min-w-0">' +
+            '<span class="absolute top-1 -left-[31px] flex h-3 w-3 rounded-full border-2 border-brand-500 bg-[color:var(--tx-body-bg)]"></span>' +
+            '<p class="text-xs font-semibold tracking-wider text-brand-500 uppercase">' + String(n).padStart(2, '0') + '</p>' +
+            '<h3 class="mt-1 font-semibold text-heading">' + t('how.step' + n + 'Title') + '</h3>' +
+            '<p class="mt-1 text-sm leading-relaxed text-muted">' + t('how.step' + n + 'Desc') + '</p></li>'
+          );
+        }).join('') +
+        '</ol></section>';
+
+      const faqSection =
+        '<section class="mt-14">' +
+        '<h2 class="text-title-sm font-bold text-heading">' + t('how.faqTitle') + '</h2>' +
+        '<ul class="mt-6 divide-y divide-[color:var(--tx-border)] border-y border-themed">' +
+        FAQS.map(function (n) {
+          const open = openFaq === n;
+          return (
+            '<li><button type="button" data-faq="' + n + '" aria-expanded="' + open +
+            '" class="flex w-full items-center justify-between gap-3 py-4 text-left">' +
+            '<span class="min-w-0 font-medium text-heading">' + t('how.faq' + n + 'Q') + '</span>' +
+            icon('chevron-down', { size: 18, className: 'shrink-0 text-muted transition ' + (open ? 'rotate-180' : '') }) +
+            '</button>' +
+            (open ? '<p class="pb-5 text-sm leading-relaxed text-muted">' + t('how.faq' + n + 'A') + '</p>' : '') +
+            '</li>'
+          );
+        }).join('') +
+        '</ul></section>';
+
+      const cta =
+        '<section class="mt-14 overflow-hidden rounded-2xl bg-brand-500 p-8 text-white sm:p-10">' +
+        '<h2 class="text-title-sm font-bold">' + t('how.ctaTitle') + '</h2>' +
+        '<p class="mt-3 max-w-xl text-sm leading-relaxed text-white/85">' + t('how.ctaDesc') + '</p>' +
+        '<a href="registro.html" class="mt-6 inline-flex h-12 items-center gap-2 rounded-lg bg-white px-6 text-sm font-semibold text-brand-600 transition hover:bg-brand-50">' +
+        icon('rocket', { size: 18 }) + t('how.ctaButton') + '</a></section>';
+
+      document.getElementById('page').innerHTML =
+        '<div class="mx-auto max-w-5xl px-4 py-12 sm:px-6 lg:px-8">' +
+        '<header class="max-w-3xl">' +
+        '<h1 class="text-title-sm font-bold text-heading sm:text-title-md">' + t('how.title') + '</h1>' +
+        '<p class="mt-4 text-base leading-relaxed text-muted">' + t('how.subtitle') + '</p></header>' +
+        modelsSection + feesSection + timelineSection + faqSection + cta +
+        '</div>';
+    };
+
+    document.addEventListener('click', function (e) {
+      const faq = e.target.closest('[data-faq]');
+      if (!faq) return;
+      const n = Number(faq.getAttribute('data-faq'));
+      openFaq = openFaq === n ? null : n;
+      window.renderPage();
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

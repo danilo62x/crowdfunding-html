@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Prestação de contas — Vaquinha</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/cf.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const control =
+      'focus-ring w-full rounded-lg border border-themed bg-transparent px-3.5 py-2.5 text-sm text-body placeholder:text-muted';
+
+    let selectedId = null;
+    let form = null;
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      const st = CF.get();
+      const now = UI.now();
+      const page = document.getElementById('page');
+
+      UI.setTitle(t('accountability.title'));
+
+      const mine = st.campaigns.filter(function (c) { return c.creatorId === Data.DEMO_CREATOR_ID; });
+      const withMoney = mine.filter(function (c) {
+        return Query.expensesOf(st.expenses, c.id).length > 0 || Query.raisedOf(st.pledges, c.id) > 0;
+      });
+
+      const list = withMoney.length > 0 ? withMoney : mine;
+      const campaign = selectedId
+        ? list.find(function (c) { return c.id === selectedId; }) || list[0]
+        : list.find(function (c) { return Query.expensesOf(st.expenses, c.id).length > 0; }) || list[0];
+
+      if (!campaign) {
+        page.innerHTML =
+          UI.pageHeader({ title: t('accountability.title'), subtitle: t('accountability.subtitle') }) +
+          UI.emptyState({
+            icon: 'receipt',
+            title: t('dashboard.noCampaign'),
+            description: t('dashboard.noCampaignDesc'),
+          });
+        return;
+      }
+
+      const raised = Query.raisedOf(st.pledges, campaign.id);
+      const outcome = Query.outcomeOf(campaign, raised, now);
+      // Tudo-ou-nada abaixo da meta não recebe nada: o disponível é zero.
+      const available = Query.settledAmount(campaign, raised, now);
+      const spent = Query.expenseTotal(st.expenses, campaign.id);
+      const left = available - spent;
+      const groups = Query.expenseByCategory(st.expenses, campaign.id);
+      const rows = Query.expensesOf(st.expenses, campaign.id).sort(function (a, b) { return a.at < b.at ? 1 : -1; });
+      const coverage = available > 0 ? (spent / available) * 100 : 0;
+
+      const kpis =
+        '<div class="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">' +
+        '<div class="surface-card min-w-0 rounded-2xl border p-5"><p class="text-xs text-muted">' +
+        t('accountability.raised') + '</p>' +
+        '<p class="mt-1 truncate text-title-sm font-bold text-heading">' + UI.fmtMoney(available) + '</p>' +
+        (outcome ? '<div class="mt-2">' + UI.outcomePill(outcome) + '</div>' : '') + '</div>' +
+        '<div class="surface-card min-w-0 rounded-2xl border p-5"><p class="text-xs text-muted">' +
+        t('accountability.spent') + '</p>' +
+        '<p class="mt-1 truncate text-title-sm font-bold text-heading">' + UI.fmtMoney(spent) + '</p>' +
+        '<p class="mt-2 text-xs text-muted">' + t('accountability.coverage', { percent: Math.round(coverage) }) +
+        '</p></div>' +
+        '<div class="surface-card min-w-0 rounded-2xl border p-5"><p class="text-xs text-muted">' +
+        t('accountability.remaining') + '</p>' +
+        '<p class="mt-1 truncate text-title-sm font-bold ' + (left < 0 ? 'text-error-500' : 'text-heading') + '">' +
+        UI.fmtMoney(left) + '</p>' +
+        (left < 0 ? '<p class="mt-2 text-xs text-error-500">' + t('accountability.overspent') + '</p>' : '') + '</div>' +
+        // Sem `count`: o i18next devolve o rótulo solto "Lançamentos".
+        '<div class="surface-card min-w-0 rounded-2xl border p-5"><p class="text-xs text-muted">' +
+        t('accountability.entries') + '</p>' +
+        '<p class="mt-1 truncate text-title-sm font-bold text-heading">' + rows.length + '</p></div></div>';
+
+      const body =
+        rows.length === 0
+          ? UI.emptyState({
+              icon: 'receipt',
+              title: t('accountability.empty'),
+              description: t('accountability.emptyDesc'),
+              action:
+                '<button type="button" data-new-expense class="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white transition hover:bg-brand-600">' +
+                icon('plus', { size: 16 }) + t('accountability.newExpense') + '</button>',
+            })
+          : '<div class="grid gap-6 lg:grid-cols-3">' +
+            '<section class="surface-card min-w-0 rounded-2xl border p-5">' +
+            '<h2 class="font-semibold text-heading">' + t('accountability.byCategory') + '</h2>' +
+            '<div class="mt-4">' + UI.expenseBars(groups) + '</div></section>' +
+            '<section class="min-w-0 lg:col-span-2">' +
+            '<div class="surface-card overflow-hidden rounded-2xl border"><div class="overflow-x-auto">' +
+            '<table class="w-full min-w-[720px] text-left text-sm"><thead><tr class="border-b border-themed">' +
+            '<th class="px-5 py-3 font-medium text-muted">' + t('accountability.colLabel') + '</th>' +
+            '<th class="px-5 py-3 font-medium text-muted">' + t('accountability.colCategory') + '</th>' +
+            '<th class="px-5 py-3 font-medium text-muted">' + t('accountability.colAmount') + '</th>' +
+            '<th class="px-5 py-3 font-medium text-muted">' + t('accountability.colDate') + '</th>' +
+            '<th class="px-5 py-3 font-medium text-muted">' + t('common.actions') + '</th></tr></thead><tbody>' +
+            rows
+              .map(function (expense) {
+                return (
+                  '<tr class="border-b border-themed last:border-0">' +
+                  '<td class="max-w-[280px] px-5 py-3"><p class="truncate font-medium text-heading">' +
+                  esc(expense.label) + '</p>' +
+                  (expense.note ? '<p class="mt-0.5 truncate text-xs text-muted">' + esc(expense.note) + '</p>' : '') +
+                  '</td>' +
+                  '<td class="px-5 py-3 text-body">' + t('expenseCategory.' + expense.category) + '</td>' +
+                  '<td class="px-5 py-3 font-medium text-heading">' + UI.fmtMoney(expense.amount) + '</td>' +
+                  '<td class="px-5 py-3 text-xs text-muted">' + UI.fmtDate(expense.at) + '</td>' +
+                  '<td class="px-5 py-3"><div class="flex items-center gap-1">' +
+                  '<button type="button" data-edit-expense="' + expense.id + '" aria-label="' + esc(t('common.edit')) +
+                  '" class="flex h-8 w-8 items-center justify-center rounded-lg text-muted transition hover:text-brand-500">' +
+                  icon('edit', { size: 15 }) + '</button>' +
+                  '<button type="button" data-remove-expense="' + expense.id + '" aria-label="' +
+                  esc(t('common.remove')) +
+                  '" class="flex h-8 w-8 items-center justify-center rounded-lg text-muted transition hover:text-error-500">' +
+                  icon('trash', { size: 15 }) + '</button></div></td></tr>'
+                );
+              })
+              .join('') +
+            '</tbody></table></div></div></section></div>';
+
+      const modalBody = form
+        ? '<div class="space-y-4">' +
+          '<label class="block min-w-0 space-y-1.5"><span class="text-sm font-medium text-heading">' +
+          t('accountability.fieldLabel') + '</span>' +
+          '<input data-form="label" value="' + esc(form.label) + '" class="' + control + '"/></label>' +
+          '<div class="grid gap-4 sm:grid-cols-2">' +
+          '<label class="min-w-0 space-y-1.5"><span class="text-sm font-medium text-heading">' +
+          t('accountability.fieldAmount') + '</span>' +
+          '<input data-form="amount" type="number" min="0" step="10" value="' + esc(form.amount) + '" class="' +
+          control + '"/></label>' +
+          '<label class="min-w-0 space-y-1.5"><span class="text-sm font-medium text-heading">' +
+          t('accountability.fieldCategory') + '</span>' +
+          '<select data-form="category" class="' + control + '">' +
+          CF.EXPENSE_CATEGORIES.map(function (c) {
+            return '<option value="' + c + '"' + (c === form.category ? ' selected' : '') + '>' +
+              t('expenseCategory.' + c) + '</option>';
+          }).join('') +
+          '</select></label>' +
+          '<label class="min-w-0 space-y-1.5"><span class="text-sm font-medium text-heading">' +
+          t('accountability.fieldDate') + '</span>' +
+          '<input data-form="at" type="date" value="' + esc(form.at) + '" class="' + control + '"/></label></div>' +
+          '<label class="block min-w-0 space-y-1.5"><span class="text-sm font-medium text-heading">' +
+          t('accountability.fieldNote') + '</span>' +
+          '<textarea data-form="note" rows="2" class="' + control + '">' + esc(form.note) + '</textarea></label></div>'
+        : '';
+
+      const modalFooter =
+        '<button type="button" data-modal-close class="h-10 rounded-lg border border-themed px-4 text-sm font-medium text-body">' +
+        t('common.cancel') + '</button>' +
+        '<button type="button" data-save-expense class="h-10 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition hover:bg-brand-600">' +
+        t('common.save') + '</button>';
+
+      page.innerHTML =
+        UI.pageHeader({
+          title: t('accountability.title'),
+          subtitle: t('accountability.subtitle'),
+          action:
+            '<div class="flex flex-wrap items-center gap-3">' +
+            UI.campaignPicker(mine, campaign.id) +
+            '<button type="button" data-new-expense class="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition hover:bg-brand-600">' +
+            icon('plus', { size: 16 }) + t('accountability.newExpense') + '</button></div>',
+        }) +
+        (outcome === 'falhou'
+          ? '<div class="mb-6 flex gap-3 rounded-xl border border-error-200 bg-error-50 p-4 dark:border-error-500/30 dark:bg-error-500/10">' +
+            icon('alert-triangle', { size: 20, className: 'mt-0.5 shrink-0 text-error-600' }) +
+            '<p class="min-w-0 text-sm leading-relaxed text-body">' + t('accountability.notFunded') + '</p></div>'
+          : '') +
+        kpis +
+        body +
+        UI.modal('cf-expense-modal', {
+          title: form && form.id === null ? t('accountability.newExpense') : t('accountability.editExpense'),
+          body: modalBody,
+          footer: modalFooter,
+        });
+
+      if (form) UI.openModal('cf-expense-modal');
+    };
+
+    document.addEventListener('input', function (e) {
+      const field = e.target.closest('[data-form]');
+      if (field && form) form[field.getAttribute('data-form')] = field.value;
+    });
+
+    document.addEventListener('change', function (e) {
+      const picker = e.target.closest('[data-picker]');
+      if (picker) {
+        selectedId = Number(picker.value);
+        window.renderPage();
+        return;
+      }
+      const field = e.target.closest('[data-form]');
+      if (field && form) form[field.getAttribute('data-form')] = field.value;
+    });
+
+    document.addEventListener('click', function (e) {
+      const t = UI.t;
+      const st = CF.get();
+
+      if (e.target.closest('[data-new-expense]')) {
+        form = {
+          id: null,
+          label: '',
+          amount: '',
+          category: 'producao',
+          at: Format.toDateInput(new Date().toISOString()),
+          note: '',
+        };
+        window.renderPage();
+        return;
+      }
+
+      const edit = e.target.closest('[data-edit-expense]');
+      if (edit) {
+        const expense = st.expenses.find(function (x) {
+          return x.id === Number(edit.getAttribute('data-edit-expense'));
+        });
+        if (!expense) return;
+        form = {
+          id: expense.id,
+          label: expense.label,
+          amount: String(expense.amount),
+          category: expense.category,
+          at: Format.toDateInput(expense.at),
+          note: expense.note,
+        };
+        window.renderPage();
+        return;
+      }
+
+      if (e.target.closest('[data-save-expense]') && form) {
+        if (!form.label.trim() || !form.amount) {
+          UI.notify(t('validation.required'), 'error');
+          return;
+        }
+        const mine = st.campaigns.filter(function (c) { return c.creatorId === Data.DEMO_CREATOR_ID; });
+        const withMoney = mine.filter(function (c) {
+          return Query.expensesOf(st.expenses, c.id).length > 0 || Query.raisedOf(st.pledges, c.id) > 0;
+        });
+        const list = withMoney.length > 0 ? withMoney : mine;
+        const campaign = selectedId
+          ? list.find(function (c) { return c.id === selectedId; }) || list[0]
+          : list.find(function (c) { return Query.expensesOf(st.expenses, c.id).length > 0; }) || list[0];
+        if (!campaign) return;
+
+        const payload = {
+          campaignId: campaign.id,
+          label: form.label.trim(),
+          amount: Number(form.amount) || 0,
+          category: form.category,
+          at: Format.fromDateInput(form.at, false),
+          note: form.note.trim(),
+        };
+        if (form.id === null) CF.addExpense(payload);
+        else CF.editExpense(form.id, payload);
+        form = null;
+        UI.closeModal('cf-expense-modal');
+        UI.notify(t('toast.saved'), 'success');
+        window.renderPage();
+        return;
+      }
+
+      const remove = e.target.closest('[data-remove-expense]');
+      if (remove) {
+        if (window.confirm(t('accountability.removeConfirm'))) {
+          CF.removeExpense(Number(remove.getAttribute('data-remove-expense')));
+          UI.notify(t('toast.removed'), 'warning');
+          window.renderPage();
+        }
+        return;
+      }
+
+      if (e.target.closest('[data-modal-close]')) form = null;
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>
