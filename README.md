@@ -6,8 +6,6 @@
 
 A crowdfunding platform with both of its sides, built with plain HTML, vanilla JavaScript and Tailwind CSS v4: the site where people back a project and the desk where the creator runs it. Backers get discovery by category, a campaign page with the story in content blocks, a goal bar, rewards with real stock, and a pledge flow that checks the minimum, allows a free amount above it and only asks for an address when the reward is physical. Creators get a block editor, reward CRUD, backers exportable to CSV, updates with an audience and scheduling, and an accountability page by budget line. Raised, backer count and percentage of goal are derived from confirmed pledges, so a refund changes the numbers immediately, and the outcome respects the funding model — all-or-nothing or flexible. Eight campaigns and a hundred and eighty pledges ship as seed data, persisted to `localStorage`, so nothing needs a backend.
 
-Live preview: https://template.dev.br/preview/crowdfunding-html/
-
 ## Pages included
 
 15 screens, covering the public site and the authenticated area:
@@ -93,11 +91,7 @@ The same system exists in five stacks, all sharing the screens and the visual id
 - Angular 19: https://github.com/danilo62x/crowdfunding-angular
 - Laravel 11 + Blade: https://github.com/danilo62x/crowdfunding-laravel
 
-The full catalog of free and paid templates is at https://template.dev.br
-
-## Support this project
-
-This template is free and MIT licensed. If it saves you time, you can support the work with a donation at https://template.dev.br/doar?template=crowdfunding-html
+More free templates (admin dashboards, vertical systems and Flutter apps): https://github.com/danilo62x?tab=repositories
 
 ## License
 

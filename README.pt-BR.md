@@ -6,8 +6,6 @@
 
 Uma plataforma de financiamento coletivo com os dois lados, feita em HTML puro, JavaScript vanilla e Tailwind CSS v4: o site onde se apoia e a área onde o criador conduz. Quem apoia encontra descoberta por categoria, página da campanha com a história em blocos, barra de meta, recompensas com estoque de verdade e um fluxo de apoio que confere o mínimo, aceita valor livre acima dele e só pede endereço quando a recompensa é física. O criador tem editor em blocos, CRUD de recompensas, apoiadores exportáveis em CSV, novidades com público e agendamento, e prestação de contas por rubrica. Arrecadado, número de apoiadores e percentual da meta são derivados dos apoios confirmados — um estorno muda os números na hora — e o desfecho respeita o modelo, tudo-ou-nada ou flexível. Oito campanhas e cento e oitenta apoios vêm como dados de exemplo, persistidos em `localStorage`, sem backend nenhum.
 
-Prévia ao vivo: https://template.dev.br/preview/crowdfunding-html/
-
 ## Telas incluídas
 
 15 telas, cobrindo o site público e a área autenticada:
@@ -93,11 +91,7 @@ O mesmo sistema existe em cinco tecnologias, com as mesmas telas e a mesma ident
 - Angular 19: https://github.com/danilo62x/crowdfunding-angular
 - Laravel 11 + Blade: https://github.com/danilo62x/crowdfunding-laravel
 
-O catálogo completo, de templates grátis e pagos, está em https://template.dev.br
-
-## Apoie este projeto
-
-Este template é gratuito e licenciado sob MIT. Se ele te poupou tempo, você pode apoiar o trabalho com uma doação em https://template.dev.br/doar?template=crowdfunding-html
+Mais templates gratuitos (painéis admin, sistemas por segmento e apps Flutter): https://github.com/danilo62x?tab=repositories
 
 ## Licença
 
